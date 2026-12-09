@@ -67,7 +67,7 @@ fi
 aws iam put-role-policy --role-name "$ROL" --policy-name acceso-minimo --policy-document "{
   \"Version\":\"2012-10-17\",\"Statement\":[
     {\"Effect\":\"Allow\",\"Action\":\"dynamodb:UpdateItem\",\"Resource\":\"arn:aws:dynamodb:${AWS_REGION}:${CUENTA}:table/${TABLA}\"},
-    {\"Effect\":\"Allow\",\"Action\":\"ssm:GetParametersByPath\",\"Resource\":\"arn:aws:ssm:${AWS_REGION}:${CUENTA}:parameter${PARAMETROS%/}\"}]}"
+    {\"Effect\":\"Allow\",\"Action\":\"ssm:GetParametersByPath\",\"Resource\":[\"arn:aws:ssm:${AWS_REGION}:${CUENTA}:parameter${PARAMETROS%/}\",\"arn:aws:ssm:${AWS_REGION}:${CUENTA}:parameter${PARAMETROS}*\"]}]}"
 
 # ── 3. Tabla de topes compartidos ───────────────────────────────────────────
 if ! aws dynamodb describe-table --table-name "$TABLA" >/dev/null 2>&1; then
