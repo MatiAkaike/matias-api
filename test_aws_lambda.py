@@ -101,6 +101,21 @@ class OrigenCloudFrontTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(bien.status_code, 403)
         self.assertEqual(salud.status_code, 200)
 
+    def test_ip_del_visitante_solo_con_la_cabecera_de_cloudfront(self):
+        from starlette.requests import Request
+
+        def req(headers):
+            return Request({"type": "http", "method": "GET", "path": "/", "query_string": b"",
+                            "headers": [(k.encode(), v.encode()) for k, v in headers.items()],
+                            "client": ("127.0.0.1", 1), "server": ("t", 80), "scheme": "http"})
+
+        with patch.object(server, "ORIGEN_SECRETO", "s3cr3t0"):
+            self.assertEqual(server._get_client_ip(req({"x-origen-akaike": "s3cr3t0", "x-ip-visitante": "206.62.142.48"})), "206.62.142.48")
+            # Sin la cabecera secreta, la cabecera de IP no vale nada.
+            self.assertEqual(server._get_client_ip(req({"x-ip-visitante": "206.62.142.48"})), "127.0.0.1")
+            # Valor basura: se ignora.
+            self.assertEqual(server._get_client_ip(req({"x-origen-akaike": "s3cr3t0", "x-ip-visitante": "x"})), "127.0.0.1")
+
     async def test_build_sha_de_aws(self):
         with patch.dict("os.environ", {"BUILD_SHA": "abc1234"}):
             r = await self._get("/api/health")

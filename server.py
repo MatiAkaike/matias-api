@@ -221,6 +221,15 @@ def _get_client_ip(request: Request) -> str:
     toma la de más a la derecha que sea pública y no de Cloudflare, CloudFront ni un proxy propio: esa la
     agregó la infraestructura.
     """
+    # En AWS: CloudFront pone la IP real en x-ip-visitante (función akaike-matias-api-ip) y
+    # la URL de Lambda no conserva X-Forwarded-For. Solo se cree si viene la cabecera secreta
+    # que pone CloudFront: nadie más puede fijarla.
+    if ORIGEN_SECRETO and hmac.compare_digest(request.headers.get("x-origen-akaike", ""), ORIGEN_SECRETO):
+        visitante = request.headers.get("x-ip-visitante", "").strip()
+        try:
+            return str(ipaddress.ip_address(visitante))
+        except ValueError:
+            pass
     forwarded = request.headers.get("X-Forwarded-For", "")
     for candidate in reversed(forwarded.split(",")):
         if _ip_publica(candidate) and candidate.strip() not in _PROXIES_PROPIOS:

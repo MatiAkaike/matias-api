@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from pathlib import Path
 
 import boto3
 
@@ -22,6 +23,20 @@ PARAMETRO = "/akaike/matias-web-api/ORIGEN_SECRETO"
 ORIGEN_LAMBDA = "aws-matias-api"
 ORIGEN_RENDER = "render-matias-api"
 RUTA = "/api/*"
+FUNCION_IP = "akaike-matias-api-ip"
+CODIGO_IP = Path(__file__).with_name("cloudfront") / "ip_visitante.js"
+
+
+def publicar_funcion_ip(cf) -> str:
+    """Crea o actualiza la función que pone la IP real del visitante; devuelve su ARN."""
+    codigo = CODIGO_IP.read_bytes()
+    cfg = {"Comment": "IP real del visitante para matias-api", "Runtime": "cloudfront-js-2.0"}
+    try:
+        etag = cf.describe_function(Name=FUNCION_IP)["ETag"]
+        etag = cf.update_function(Name=FUNCION_IP, IfMatch=etag, FunctionConfig=cfg, FunctionCode=codigo)["ETag"]
+    except cf.exceptions.NoSuchFunctionExists:
+        etag = cf.create_function(Name=FUNCION_IP, FunctionConfig=cfg, FunctionCode=codigo)["ETag"]
+    return cf.publish_function(Name=FUNCION_IP, IfMatch=etag)["FunctionSummary"]["FunctionMetadata"]["FunctionARN"]
 
 
 def main() -> None:
@@ -52,10 +67,15 @@ def main() -> None:
         cfg["Origins"]["Quantity"] = len(origenes)
         destino = ORIGEN_LAMBDA
 
+    arn_ip = publicar_funcion_ip(cf) if a.a == "lambda" else None
     cambiadas = 0
     for b in cfg["CacheBehaviors"].get("Items", []):
         if b["PathPattern"] == RUTA:
             b["TargetOriginId"] = destino
+            otras = [f for f in b.get("FunctionAssociations", {}).get("Items", []) if FUNCION_IP not in f["FunctionARN"]]
+            if arn_ip:
+                otras.append({"FunctionARN": arn_ip, "EventType": "viewer-request"})
+            b["FunctionAssociations"] = {"Quantity": len(otras), **({"Items": otras} if otras else {})}
             cambiadas += 1
     if cambiadas != 1:
         raise SystemExit(f"esperaba una ruta {RUTA}, encontré {cambiadas}")
