@@ -65,6 +65,20 @@ class ContadorCompartidoTests(unittest.TestCase):
                 self.assertFalse(anti_bots.hay_cupo_global())
 
 
+class RetoCompartidoTests(unittest.TestCase):
+    def test_un_reto_no_se_reusa_en_otra_copia(self):
+        import base64, hashlib, json
+        r = anti_bots.emitir_reto()
+        numero = next(n for n in range(anti_bots.MAX_NUMERO + 1)
+                      if hashlib.sha256(f"{r['salt']}{n}".encode()).hexdigest() == r["reto"])
+        cab = base64.b64encode(json.dumps({**r, "numero": numero}).encode()).decode()
+        tabla = _TablaFalsa()
+        with patch.object(limites_compartidos, "_TABLA", "t"), patch.object(limites_compartidos, "_cliente", tabla):
+            self.assertEqual(anti_bots.verificar(cab), (True, "ok"))
+            anti_bots._usados.clear()  # otra copia: su memoria no lo ha visto
+            self.assertEqual(anti_bots.verificar(cab), (False, "repetido"))
+
+
 class OrigenCloudFrontTests(unittest.IsolatedAsyncioTestCase):
     async def _get(self, path, headers=None):
         transport = httpx.ASGITransport(app=server.app)

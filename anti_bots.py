@@ -75,6 +75,9 @@ def verificar(cabecera: str, edad_minima: int = 0) -> tuple[bool, str]:
         return False, "rapido"
     if not (0 <= numero <= MAX_NUMERO) or hashlib.sha256(f"{salt}{numero}".encode()).hexdigest() != reto:
         return False, "solucion"
+    usos = limites_compartidos.contar(f"reto#{salt}", VIGENCIA * 2)
+    if usos is not None:  # varias copias en Lambda: un reto se usa una sola vez en todas
+        return (True, "ok") if usos == 1 else (False, "repetido")
     with _usados_lock:
         for s in [s for s, t in _usados.items() if t < ahora]:
             del _usados[s]
