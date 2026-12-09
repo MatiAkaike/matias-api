@@ -101,6 +101,9 @@ else
   aws lambda wait function-updated-v2 --function-name "$FUNCION"
 fi
 
+# Tope de copias simultáneas: acota el costo ante un abuso (el chat real usa 1–3).
+aws lambda put-function-concurrency --function-name "$FUNCION" --reserved-concurrent-executions 20 >/dev/null
+
 # ── 6. URL de la función (la protege la cabecera secreta de CloudFront) ─────
 if ! aws lambda get-function-url-config --function-name "$FUNCION" >/dev/null 2>&1; then
   aws lambda create-function-url-config --function-name "$FUNCION" --auth-type NONE >/dev/null
