@@ -107,6 +107,11 @@ if ! aws lambda get-function-url-config --function-name "$FUNCION" >/dev/null 2>
   aws lambda add-permission --function-name "$FUNCION" --statement-id url-publica \
     --action lambda:InvokeFunctionUrl --principal "*" --function-url-auth-type NONE >/dev/null
 fi
+# Desde oct-2025 la URL pública también necesita lambda:InvokeFunction (solo vía URL).
+if ! aws lambda get-policy --function-name "$FUNCION" --query Policy --output text 2>/dev/null | grep -q url-publica-invocar; then
+  aws lambda add-permission --function-name "$FUNCION" --statement-id url-publica-invocar \
+    --action lambda:InvokeFunction --principal "*" --invoked-via-function-url >/dev/null
+fi
 URL="$(aws lambda get-function-url-config --function-name "$FUNCION" --query FunctionUrl --output text)"
 
 # ── 7. Ping cada 5 minutos para que no se enfríe ────────────────────────────
