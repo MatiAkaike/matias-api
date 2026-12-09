@@ -3,7 +3,7 @@ import pytest
 
 import anti_bots
 
-_CON_ANTIBOTS = {"test_anti_bots", "test_presentacion_acceso"}
+_CON_ANTIBOTS = {"test_anti_bots", "test_presentacion_acceso", "test_aws_lambda"}
 
 
 @pytest.fixture(autouse=True)

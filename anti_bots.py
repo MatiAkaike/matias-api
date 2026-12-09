@@ -19,6 +19,8 @@ import threading
 import time
 from collections import deque
 
+import limites_compartidos
+
 MAX_NUMERO = int(os.getenv("PRESENTACION_RETO_MAX", "80000"))
 VIGENCIA = 300  # segundos
 ORIGENES = {"https://www.akaike.lat", "https://akaike.lat"}
@@ -90,6 +92,9 @@ def origen_valido(origin: str, referer: str = "") -> bool:
 
 def hay_cupo_global() -> bool:
     """Cuenta una respuesta del modelo; False si ya se alcanzó el tope de la última hora."""
+    compartido = limites_compartidos.contar("global", 3600)
+    if compartido is not None:  # varias copias en Lambda: tope por hora fija, compartido
+        return compartido <= TOPE_HORA
     ahora = time.time()
     with _respuestas_lock:
         while _respuestas and ahora - _respuestas[0] > 3600:

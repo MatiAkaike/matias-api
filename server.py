@@ -34,6 +34,7 @@ import logging
 import presentacion_acceso
 import anti_bots
 import signals_association
+import limites_compartidos
 import chat_security
 import public_portfolio
 
@@ -107,6 +108,9 @@ _web_chat_quota: dict[str, tuple[int, float]] = {}
 
 def _consume_web_chat_quota(ip: str) -> bool:
     """Cuota diaria del chat del sitio por IP (aparte de la de la presentación)."""
+    compartido = limites_compartidos.contar(f"web#{ip}", CHAT_QUOTA_WINDOW)
+    if compartido is not None:
+        return compartido <= WEB_CHAT_QUOTA_LIMIT
     now = time.time()
     with _chat_quota_lock:
         count, first_seen = _web_chat_quota.get(ip, (0, now))
@@ -122,6 +126,9 @@ def _consume_chat_quota(ip: str) -> bool:
     """Devuelve True si aún queda cuota de chat para la IP; consume un turno."""
     if not ip or ip == "unknown":
         return True
+    compartido = limites_compartidos.contar(f"pres#{ip}", CHAT_QUOTA_WINDOW)
+    if compartido is not None:
+        return compartido <= CHAT_QUOTA_LIMIT
     now = time.time()
     with _chat_quota_lock:
         count, last_seen = _chat_quota.get(ip, (0, now))
@@ -361,6 +368,9 @@ async def _touch_session_safe(session_id: str, context: dict, source: str = "web
 
 
 def _allow_request(ip: str, bucket: str, limit: int, window: int = 60) -> bool:
+    compartido = limites_compartidos.contar(f"rl#{bucket}#{ip}", window)
+    if compartido is not None:
+        return compartido <= limit
     now = time.time()
     key = (ip, bucket)
     with rate_tracker_lock:
@@ -382,7 +392,7 @@ async def _send_abuse_alert(ip: str, session_count: int, last_session_id: str):
         f"<b>Última sesión:</b> <code>{html.escape(str(last_session_id))}</code>\n\n"
         f"⚠️ Una misma IP ha abierto {session_count}+ conversaciones. "
         f"Podría ser un bot, ataque DoS o scraping intensivo.\n\n"
-        f"📊 <a href=\"https://matias-api-ka16.onrender.com/api/interactions/stats\">Ver estadísticas</a>"
+        f"📊 Estadísticas: GET /api/interactions/stats (con X-Admin-Token)"
     )
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
@@ -513,9 +523,19 @@ app = FastAPI(title="M.A.T.I.A.S. API", version="1.0.0", lifespan=lifespan, docs
 app.add_middleware(chat_security.RequestSizeLimitMiddleware, max_bytes=65536)
 
 
+ORIGEN_SECRETO = os.getenv("ORIGEN_SECRETO", "")
+
+
 @app.middleware("http")
 async def protect_sensitive_routes(request: Request, call_next):
     """Evita que conversaciones, leads e IP queden expuestos públicamente."""
+    # En AWS la Lambda solo atiende lo que llega por CloudFront, que agrega una cabecera
+    # secreta. Así nadie salta CloudFront ni falsea la IP. /api/health queda libre para
+    # el ping que mantiene despierta la Lambda (no devuelve datos).
+    if ORIGEN_SECRETO and request.url.path != "/api/health" and not hmac.compare_digest(
+        request.headers.get("x-origen-akaike", ""), ORIGEN_SECRETO
+    ):
+        return Response(content='{"detail":"Origen no autorizado"}', status_code=403, media_type="application/json")
     content_length = request.headers.get("content-length", "0")
     if content_length.isdigit() and int(content_length) > 65536:
         return Response(content='{"detail":"Solicitud demasiado grande"}', status_code=413, media_type="application/json")
@@ -636,12 +656,17 @@ class SignalsAssociationRequest(BaseModel):
 # ─── Routes ──────────────────────────────────────────────────────────────────
 
 
+def _build_sha() -> str:
+    """Commit desplegado: BUILD_SHA en AWS (lo pone el despliegue), RENDER_GIT_COMMIT en Render."""
+    return os.getenv("BUILD_SHA") or os.getenv("RENDER_GIT_COMMIT", "unknown")
+
+
 @app.get("/api/health", response_model=HealthResponse)
 async def health():
     return HealthResponse(
         status="ok",
         agent="M.A.T.I.A.S.",
-        build_sha=os.getenv("RENDER_GIT_COMMIT", "unknown"),
+        build_sha=_build_sha(),
     )
 
 
@@ -654,7 +679,7 @@ async def operations_status():
         "status": "ok",
         "database": "postgresql" if await database._get_pg_pool() else "unavailable",
         "model": MODEL_ID,
-        "build_sha": os.getenv("RENDER_GIT_COMMIT", "unknown"),
+        "build_sha": _build_sha(),
         "meeting_url_configured": bool(MEETING_URL),
         "email_configured": bool(os.getenv("ZOHO_APP_PASSWORD")),
         "telegram_configured": bool(TELEGRAM_BOT_TOKEN and OSCAR_CHAT_ID),
@@ -674,7 +699,7 @@ async def new_session(request: Request):
     client_ip = client_context["ip"]
     await _touch_session_safe(sid, client_context)
     if _check_ip_abuse(client_ip, sid):
-        asyncio.ensure_future(_send_abuse_alert(client_ip, len(ip_tracker.get(client_ip, {}).get("sessions", set())), sid))
+        await _send_abuse_alert(client_ip, len(ip_tracker.get(client_ip, {}).get("sessions", set())), sid)
 
     return SessionResponse(session_id=sid)
 
@@ -732,7 +757,7 @@ async def _chat_impl(req: ChatRequest, request: Request):
 
     # Trackear IP y verificar umbral de abuso
     if _check_ip_abuse(client_ip, sid):
-        asyncio.ensure_future(_send_abuse_alert(client_ip, len(ip_tracker.get(client_ip, {}).get("sessions", set())), sid))
+        await _send_abuse_alert(client_ip, len(ip_tracker.get(client_ip, {}).get("sessions", set())), sid)
 
     policy_reason = chat_security.classify_input(req.message)
     if policy_reason == "injection":
