@@ -34,6 +34,11 @@ OFERTAS = {
         "acceso_sha256": "fb1e5f03751de9f9e3f116990581ba2b676d05ec0f4ad96c152b25aa70ad9ff9",
         "archivo": "conocimiento/ofertas/diana-agricola.md",
     },
+    "prestamotos": {
+        "nombre": "Prestamotos",
+        "acceso_sha256": "f7fe939d6f46dcd58af4af2e2871a1f5ccdd1946f1f2e09b2e646e1626d5857e",
+        "archivo": "conocimiento/ofertas/prestamotos.md",
+    },
 }
 
 # Conocimiento general de M.A.T.I.A.S. que acompaña a la oferta (mismas fuentes que la web).
