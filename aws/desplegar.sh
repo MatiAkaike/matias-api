@@ -44,7 +44,7 @@ mkdir -p "$TRABAJO/pkg"
 git -C "$RAIZ" archive "$COMMIT" | tar -x -C "$TRABAJO/pkg"
 (
   cd "$TRABAJO/pkg"
-  rm -rf .git* ops scripts docs test_*.py conftest.py render.yaml start.sh aws/desplegar.sh aws/cargar_parametros.py
+  rm -rf .git* ops scripts docs test_*.py conftest.py render.yaml start.sh aws/desplegar.sh aws/cargar_parametros.py aws/cloudfront_api.py
 )
 "$PYTHON_BIN" -m pip install -q --target "$TRABAJO/pkg" --platform manylinux2014_aarch64 \
   --implementation cp --python-version 3.13 --abi cp313 --only-binary=:all: \
