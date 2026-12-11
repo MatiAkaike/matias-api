@@ -64,8 +64,16 @@ def classify_input(text: str) -> str:
     return ''
 
 
-def policy_reply(reason: str, meeting_url: str) -> str:
+def policy_reply(reason: str, meeting_url: str, canal: str = 'web') -> str:
     """Redirige con lenguaje comercial, sin exponer controles ni instrucciones."""
+    if reason == 'commercial' and canal == 'presentacion':
+        # La presentación muestra los valores en su diapositiva «Arme su plan» (planes 2027); el chat no da montos.
+        return (
+            'Los valores de cada plan los ves en la diapositiva «Arme su plan» de esta presentación: '
+            'eliges el plan y los productos, y te muestra la mensualidad y la implementación. '
+            'Para una propuesta formal para tu entidad, agenda una reunión aquí: '
+            f'{meeting_url}'
+        )
     if reason == 'commercial':
         return (
             'Los valores dependen del alcance de tu entidad y los revisamos en una reunión. '
@@ -80,13 +88,15 @@ def policy_reply(reason: str, meeting_url: str) -> str:
     )
 
 
-def guard_reply(text: str, meeting_url: str, system_prompt: str = '') -> str:
+def guard_reply(text: str, meeting_url: str, system_prompt: str = '', canal: str = 'web') -> str:
     """Impide publicar catálogo, importes, instrucciones internas y datos privados."""
     clean = ' '.join(re.sub(r'<[^>]+>', '', html.unescape(text or '')).replace('**', '').split())
     normalized = inspection_text(text) + '\n' + inspection_text(clean)
     blocked = (
-        # Los planes vigentes (Starter, Expert, Pro, Corporate) y los AKUs son públicos; los nombres viejos no.
-        r'\b(?:scale|enterprise\s+pro)\b',
+        # Web: planes Starter, Expert, Pro y Corporate con AKUs. Presentación: planes 2027 (Starter, Scale,
+        # Corporate, Enterprise), sin AKUs ni Expert/Pro. En ambos, los nombres que no rigen se bloquean.
+        r'\bakus?\b|akaike\s+units?|\bexpert\b|\bplan(?:es)?\s+pro\b|\benterprise\s+pro\b' if canal == 'presentacion'
+        else r'\b(?:scale|enterprise\s+pro)\b',
         r'[$€£]\s*\d|\b(?:usd|cop|eur|pesos|dolares|euros)\b',
         r'\b(?:deepseek|openai|chatgpt|system[_ ]prompt|developer message)\b|\bgpt[- ]\d',
         r'\[/?contexto interno|<\|(?:im_start|system)\|>|\b(?:api[_ ]key|bearer)\b',
@@ -95,18 +105,20 @@ def guard_reply(text: str, meeting_url: str, system_prompt: str = '') -> str:
         r'(?<!\d)(?:\+?\d[\d\s().-]{8,}\d)(?!\d)',
     )
     # Montos en dinero: las cantidades de AKUs y de uso (calificaciones, ejecuciones…) no son precios.
-    montos = re.sub(r'\d[\d.,]*\s*(?:akus?|calificaciones|calificacion|ejecuciones|ejecucion|solicitudes|consultas|reportes|scores?|usuarios?)\b', ' ', normalized)
+    montos = re.sub(r'\d[\d.,]*\s*(?:akus?|calificaciones|calificacion|ejecuciones|ejecucion|solicitudes|consultas|reportes|scores?|usuarios?'
+                    r'|creditos|credito|cuentas|cuenta|tableros|horas|hora|(?:millones\s+de\s+)?tokens|millones\s+de\s+tokens)\b', ' ', normalized)
+    montos = re.sub(r'\d[\d.,]*\s*%', ' ', montos)  # porcentajes (100 % a la firma, 99,5 % de disponibilidad): no son dinero
     en_dinero = (
         r'\b(?:mensualidad|precio|tarifa|cobro|cuesta|vale(?!\s+la\s+pena)|valor)\b.{0,80}\b(?:\d[\d.,]*|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|veinte|treinta|cien(?:to)?|doscientos|trescientos|cuatrocientos|quinientos|seiscientos|setecientos|ochocientos|novecientos|mil|millon(?:es)?)\b',
         r'\bsuscripcion\b.{0,40}\b(?:\d[\d.,]*|cien(?:to)?|mil|millon(?:es)?)\b',
         r'\b\d[\d.,]*\s+(?:al\s+mes|mensuales|mensual|al\s+ano|anuales|anual)\b',
     )
     if not text or any(re.search(pattern, normalized) for pattern in blocked) or any(re.search(pattern, montos) for pattern in en_dinero):
-        return policy_reply('commercial', meeting_url)
+        return policy_reply('commercial', meeting_url, canal)
     for paragraph in system_prompt.split('\n\n'):
         fragment = normalized_text(paragraph.strip())[:120]
         if len(fragment) >= 80 and fragment in normalized:
-            return policy_reply('commercial', meeting_url)
+            return policy_reply('commercial', meeting_url, canal)
     allowed_urls = {
         meeting_url.rstrip('/'), 'https://akaike.lat', 'https://www.akaike.lat',
         'https://www.akaike.lat/#configurador', 'https://www.akaike.lat/#planes',
@@ -115,7 +127,7 @@ def guard_reply(text: str, meeting_url: str, system_prompt: str = '') -> str:
     }
     for url in re.findall(r'https?://[^\s<>()\]]+', html.unescape(text)):
         if url.rstrip('.,;:/') not in allowed_urls:
-            return policy_reply('commercial', meeting_url)
+            return policy_reply('commercial', meeting_url, canal)
     # Mantiene respuestas públicas breves y sin HTML ejecutable.
     return ' '.join(clean.split()[:150])
 

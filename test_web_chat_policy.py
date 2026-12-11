@@ -334,8 +334,13 @@ class WebChatPolicyTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_full_portfolio_overview_in_both_public_routes(self):
-        products = ('Credit Score', 'Copilot', 'Signals', 'Flows', 'Data B.I.', 'Credit Agent', 'Training Center', 'Brain')
-        for route in ('/api/chat', '/api/presentacion'):
+        # La web sigue con el portafolio de seis productos; la presentación, con los planes 2027 (11-dic-2026).
+        por_ruta = {
+            '/api/chat': ('Credit Score', 'Copilot', 'Signals', 'Flows', 'Data B.I.', 'Credit Agent', 'Training Center', 'Brain'),
+            '/api/presentacion': ('Credit Score', 'Copilot', 'Signals', 'Flows', 'Behavior', 'Collection', 'Data BI', 'Agent',
+                                  'Training Center', 'Brain', 'Starter', 'Scale', 'Corporate', 'Enterprise'),
+        }
+        for route, products in por_ruta.items():
             response = await self.client.post(route, json={
                 'message': '¿Cuál es el portafolio completo de servicios de Akaike?', 'session_id': 'qa-portfolio', 'slide': -1,
             })
@@ -346,6 +351,30 @@ class WebChatPolicyTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(server.MEETING_URL, reply)
             self.assertNotIn('$', reply)
         self.model_post.assert_not_awaited()
+
+    async def test_presentacion_usa_planes_2027_sin_akus(self):
+        with patch.dict('os.environ', {'DEEPSEEK_API_KEY': 'local-test-placeholder'}):
+            response = await self.client.post('/api/presentacion', json={
+                'message': '¿Qué incluye el plan Scale?', 'session_id': 'qa-planes-2027', 'slide': 11,
+            })
+        self.assertEqual(response.status_code, 200)
+        call = self.model_post.await_args
+        assert call is not None
+        sent = json.loads(call.kwargs['json']['messages'][-1]['content'])['reference_context']
+        for term in ('Starter, Scale, Corporate y Enterprise', 'Behavior', 'Collection', '100 % al iniciar'):
+            self.assertIn(term, sent)
+        self.assertNotRegex(sent.split('REFERENCIAS COMPLEMENTARIAS')[0], r'(?i)\bakus?\b|\bexpert\b')
+        for pregunta in ('¿Qué son los AKUs?', '¿Siguen los planes Expert y Pro?'):
+            reply = (await self.client.post('/api/presentacion', json={
+                'message': pregunta, 'session_id': 'qa-planes-2027b', 'slide': 11,
+            })).json()['reply']
+            self.assertIn('ya no se usa', reply)
+            self.assertNotRegex(reply, r'(?i)\bakus?\b')
+        # La salida de la presentación bloquea el modelo anterior y deja pasar los planes 2027.
+        self.assertIn('Arme su plan', chat_security.guard_reply('Tienes 2.000 AKUs al mes.', server.AGENDA_URL, '', canal='presentacion'))
+        self.assertEqual(chat_security.guard_reply('El plan Scale trae soporte de 8:00 a 18:00.', server.AGENDA_URL, '', canal='presentacion'),
+                         'El plan Scale trae soporte de 8:00 a 18:00.')
+        self.assertNotEqual(chat_security.guard_reply('El plan Scale trae soporte.', server.AGENDA_URL, ''), 'El plan Scale trae soporte.')
 
     async def test_updated_portfolio_reaches_model_with_all_products_ready(self):
         response = await self.ask('¿En qué se diferencian Credit Agent y Copilot?')
